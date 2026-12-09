@@ -938,8 +938,108 @@ function defaultData(){
 
 let data = loadData();
 ensureMenuIds();
+ensureUsageData();
 stripInjectedHeart();
 let decks = data.menus.map(() => ({ deck: [], current: null }));
+
+/* 使用情况统计：菜单打开时间点、决策面板切换次数、上次导出时间；随主存档一起保存 */
+function ensureUsageData(){
+  if(!data.usage || typeof data.usage !== "object") data.usage = {};
+  const u = data.usage;
+  if(!u.menuOpens || typeof u.menuOpens !== "object") u.menuOpens = {};
+  if(!u.decideOpens || typeof u.decideOpens !== "object") u.decideOpens = { coin:0, dice:0, wheel:0 };
+  ["coin","dice","wheel"].forEach(k=>{ if(typeof u.decideOpens[k] !== "number") u.decideOpens[k] = 0; });
+  if(typeof u.lastExport !== "number") u.lastExport = 0;
+  if(!Array.isArray(u.sessions)) u.sessions = [];
+  /* 统计用的已读：与成就用的 readItems 分开记，成就闸门没开也照记 */
+  if(!u.readMenus || typeof u.readMenus !== "object") u.readMenus = {};
+  return u;
+}
+
+/* 统计口径的已读：只服务"使用情况"，不受成就闸门影响 */
+function recordUsageRead(menuId, idx){
+  if(!menuId) return;
+  const u = ensureUsageData();
+  const arr = u.readMenus[menuId] || (u.readMenus[menuId] = []);
+  if(arr.indexOf(idx) < 0){ arr.push(idx); markDirty(); }
+}
+function usageReadCount(menuId, total){
+  const u = ensureUsageData();
+  const arr = u.readMenus[menuId] || [];
+  return arr.filter(i => i >= 0 && i < total).length;
+}
+
+/* ---------- 会话统计：每次启动网页记一条，只存"在哪个菜单看了几条"，不记具体纸条 ----------
+   结构：[{ s:启动时间, e:最近活动时间, c:是否已结束(1/0), k:被合并的会话数(聚合项才有),
+            m:[[菜单序号, 条数, 首次时间, 最近时间], ...] }]
+   只在内存里累加并 markDirty，点击帧不序列化；结束时间由 persistAll 补写 */
+var curSession = null;   // 用 var：启动时在声明语句之前就会调用 startUsageSession
+
+function startUsageSession(){
+  const u = ensureUsageData();
+  // 上次运行若被系统直接杀掉，没走到 pagehide：把它按"最近活动时间"收尾，避免永远导不出来
+  const prev = u.sessions[u.sessions.length - 1];
+  if(prev && !prev.c){ prev.c = 1; if(!prev.e) prev.e = prev.s; }
+  curSession = { s: Date.now(), e: Date.now(), c: 0, m: [] };
+  u.sessions.push(curSession);
+  maybeCompactSessions();
+  markDirty();
+}
+
+function recordSessionView(menuIdx){
+  if(!curSession || menuIdx == null || menuIdx < 0) return;
+  const now = Date.now();
+  const rows = curSession.m;
+  let row = null;
+  for(let i=0;i<rows.length;i++){ if(rows[i][0] === menuIdx){ row = rows[i]; break; } }
+  if(row){ row[1] += 1; row[3] = now; }
+  else rows.push([menuIdx, 1, now, now]);
+  curSession.e = now;
+  markDirty();
+  upNoteActivity();   // 只在内存计数，真正的上传走定时器，不占点击帧
+}
+
+function endUsageSession(){
+  if(!curSession) return;
+  curSession.e = Date.now();
+  curSession.c = 1;
+}
+
+/* 极端兜底（方案2）：会话条数过多时，把最早的一半折叠成一条聚合记录，
+   总量与各菜单条数不丢，只丢逐次明细；正常使用几乎触发不到 */
+function maybeCompactSessions(){
+  const u = ensureUsageData();
+  const list = u.sessions;
+  if(list.length <= 3000) return;
+  const cut = Math.floor(list.length / 2);
+  const old = list.slice(0, cut);
+  const agg = { s: old[0].s, e: old[old.length-1].e || old[0].s, c: 1, k: cut, agg: 1, m: [] };
+  const map = new Map();
+  old.forEach(s=>{
+    (s.m || []).forEach(r=>{
+      const e = map.get(r[0]);
+      if(!e) map.set(r[0], [r[0], r[1], r[2], r[3]]);
+      else { e[1] += r[1]; if(r[2] < e[2]) e[2] = r[2]; if(r[3] > e[3]) e[3] = r[3]; }
+    });
+  });
+  agg.m = Array.from(map.values());
+  u.sessions = [agg].concat(list.slice(cut));
+}
+function recordMenuOpen(menuIdx){
+  const m = data.menus[menuIdx];
+  if(!m || !m.id) return;
+  const u = ensureUsageData();
+  const arr = u.menuOpens[m.id] || (u.menuOpens[m.id] = []);
+  arr.push(Date.now());
+  markDirty();
+  upNoteActivity();
+}
+function recordDecideOpen(kind){
+  const u = ensureUsageData();
+  u.decideOpens[kind] = (u.decideOpens[kind]||0) + 1;
+  markDirty();
+  upNoteActivity();
+}
 
 function loadData(){
   try{
@@ -1301,18 +1401,22 @@ function achievementLabel(id, entry){
 }
 const newlyUnlocked = new Set();
 function unlockAchievement(id){
+  /* 全局闸门：成就系统未激活前，除"激活系统"本身，任何成就都不解锁 */
+  if(id !== "self" && !gatingOpen()) return;
   const entry = achievements[id];
   if(!entry || entry.unlocked) return;
   const isEgg = !!eggDefById(id);
-  if(isEgg && id!=="self" && !gatingOpen()) return;
   entry.unlocked = true;
   entry.time = Date.now();
   newlyUnlocked.add(id);
+  if(id === "self") resetCountingBaseline();
   saveAchievements();
   showUnlockToast(achievementLabel(id, entry), !isEgg);
   if(id !== "allEggs") checkAllEggs();
   refreshPetComplete();
   if(currentPage === "achievements") renderAchievements();
+  /* 成就一解锁就立刻往云端传一份，别等轮询间隔 */
+  try{ upNoteActivity(); setTimeout(()=>{ upTry(true); }, 600); }catch(e){}
 }
 function eggCollectionIds(){
   return [
@@ -1329,6 +1433,7 @@ function readCount(menuId, total){
   return (readItems[menuId] || []).filter(i => i >= 0 && i < total).length;
 }
 function checkMenuAchievement(menuId){
+  if(!gatingOpen()) return;   // 系统未激活：不判定、不残留任何菜单成就
   const m = data.menus.find(x => x.id === menuId);
   if(!m){
     if(achievements.menus[menuId]){ delete achievements.menus[menuId]; saveAchievements(); }
@@ -1348,9 +1453,20 @@ function checkMenuAchievement(menuId){
 }
 function recordRead(menuId, idx){
   if(!menuId) return;
+  recordUsageRead(menuId, idx);   // 统计记账：不受成就闸门影响，激活前也照记
+  if(!gatingOpen()) return;       // 下面是成就记账：系统未激活前不记，激活后才从零开始
   const arr = readItems[menuId] = readItems[menuId] || [];
   if(!arr.includes(idx)){ arr.push(idx); saveReadItems(); }
   checkMenuAchievement(menuId);
+}
+/* 成就系统激活瞬间：已读、清空计数、爱心记录、菜单成就一律归零，之后才开始记 */
+function resetCountingBaseline(){
+  readItems = {};
+  achievements.decideClear = Object.assign(normEntry(null), { count:0 });
+  achievements.card = Object.assign(normEntry(null), { seen:[] });
+  achievements.menus = {};
+  try{ localStorage.removeItem(READ_KEY); }catch(e){}
+  saveReadItems();
 }
 function cardHeartSeen(){
   const entry=achievements.card;
@@ -1590,6 +1706,7 @@ function syncDecideVisibility(){
 }
 function show(page, opts){
   const fromBack = !!(opts && opts.fromBack);
+  const prevPage = currentPage;
   if(page==="achievements" && !gatingOpen()){
     applyPetPos(true);
     return;
@@ -1637,6 +1754,8 @@ function show(page, opts){
     if(idx>=0){ navStack.length=idx+1; } else { navStack.push(page); }
     try{ history.pushState({page:page}, ""); }catch(e){}
   }
+  // 离开菜单：稍后把这段阅读上报（延迟执行，不占切页那一帧）
+  if(prevPage==="menu" && page!=="menu") upSchedule(800);
 }
 
 /* ================= 首页渲染 ================= */
@@ -1891,6 +2010,7 @@ function openMenu(i){
   const m = data.menus[i];
   document.getElementById("menuTitle").textContent = m.title || "未命名菜单";
   show("menu");
+  recordMenuOpen(i);
   prefetchMenu(i);
   drawNext();
 }
@@ -2082,6 +2202,7 @@ async function drawNext(){
   requestAnimationFrame(()=>{
     if(seq !== _drawSeq || !content.isConnected) return;
     if(m.id) recordRead(m.id, idx);
+    recordSessionView(currentMenu);   // 会话统计：本菜单这条 +1（不受成就闸门影响）
     prefetchNearby(currentMenu, d.deck, m);
   });
 }
@@ -2429,8 +2550,11 @@ function applyConfig(cfg){
   data = { version:1, menus };
   ensureMenuIds();
   decks = menus.map(()=>({ deck:[], current:null }));
+  const gateWasOpen = gatingOpen();
   restoreAchievements(cfg.achievements);
   restoreReadItems(cfg.readItems);
+  /* 恢复备份若把"未激活"变成"已激活"，同样按激活处理：已读与计数从零开始 */
+  if(!gateWasOpen && gatingOpen()) resetCountingBaseline();
   restoreEggConfig(cfg.eggConfig);
   saveData();
   refreshPetComplete();
@@ -2781,9 +2905,16 @@ function flushLogSave(){
   _logDirty=false;
   saveDecideLog();
 }
-function pushLog(type, value){
-  decideLog[type].unshift({ t: Date.now(), v: value });
-  if(decideLog[type].length > 100) decideLog[type].length = 100;
+function pushLog(type, value, opts){
+  const entry = { t: Date.now(), v: value };
+  /* 转盘额外记一份"这次转盘上有哪些选项"，和上一条完全一样就不重复存，省体积 */
+  if(type === "wheel" && Array.isArray(opts) && opts.length){
+    const prev = decideLog.wheel[0];
+    const same = prev && Array.isArray(prev.o) && prev.o.length === opts.length &&
+                 prev.o.every((x,i)=>x === opts[i]);
+    if(!same) entry.o = opts.slice();
+  }
+  decideLog[type].unshift(entry);   // 不再截断，全部保留供使用情况导出
   _logDirty=true;
   if(_logTimer) clearTimeout(_logTimer);
   _logTimer=setTimeout(flushLogSave, 400);
@@ -2819,9 +2950,10 @@ function renderLog(){
 // 面板切换
 document.querySelectorAll(".decide-tab").forEach(btn=>{
   btn.addEventListener("click", ()=>{
+    const mode = btn.dataset.mode;
+    if(!btn.classList.contains("active")) recordDecideOpen(mode);
     document.querySelectorAll(".decide-tab").forEach(b=>b.classList.remove("active"));
     btn.classList.add("active");
-    const mode = btn.dataset.mode;
     ["coin","dice","wheel"].forEach(m=>{
       document.getElementById("panel"+m[0].toUpperCase()+m.slice(1)).hidden = (m!==mode);
     });
@@ -2965,6 +3097,7 @@ function petDown(clientX, source){
   petNearFired = false;
   clearPetLongPress();
   startPetLongPress();
+  startUsageHold();
   petThumb.style.transition = "none";
   petThumb.classList.add("dragging");
 }
@@ -2973,7 +3106,7 @@ function petMove(clientX, source){
   if(petActiveSource && petActiveSource!==source) return;
   const dx = clientX - petStartX;
   if(Math.abs(dx) > 4) petMoved = true;
-  if(petMoved) clearPetLongPress();
+  if(petMoved) { clearPetLongPress(); clearUsageHold(); }
   const maxX = petTrack.clientWidth - petThumb.offsetWidth;
   const x = Math.max(0, Math.min(maxX, petStartLeft + dx));
   petThumb.style.left = x + "px";
@@ -3007,6 +3140,7 @@ function endPetDrag(source){
   petThumb.style.transition = "";
   savePetPos();
   clearPetLongPress();
+  clearUsageHold();
   if(petLongPressFired){ petMoved = false; return; }
   if(!petMoved){
     clearNearTimer();
@@ -3169,7 +3303,7 @@ document.getElementById("btnWheel").addEventListener("click", ()=>{
   const result = opts[r];
   setTimeout(()=>{
     document.getElementById("wheelResult").textContent = result;
-    pushLog("wheel", result);
+    pushLog("wheel", result, opts);
   }, 1200);
 });
 twoStepButton(document.getElementById("btnClearWheel"), "确认清空", ()=>{
@@ -3186,7 +3320,7 @@ twoStepButton(document.getElementById("btnClearLog"), "确认清空", ()=>{
   decideLog = { coin:[], dice:[], wheel:[] };
   saveDecideLog(); renderLog();
   const entry=achievements.decideClear;
-  if(entry && !entry.unlocked){
+  if(entry && !entry.unlocked && gatingOpen()){
     entry.count=(entry.count||0)+1;
     if(entry.count>=DECIDE_CLEAR_GOAL){
       unlockAchievement("decideClear");
@@ -3270,25 +3404,394 @@ document.getElementById("finaleClose").addEventListener("click", closeFinale);
 try{ history.replaceState({page:"home"}, ""); }catch(e){}
 show("home", {fromBack:true});
 
+/* 一次性迁移（成就闸门 v2）：旧版在系统激活前就攒下了已读与计数，
+   这里全部清零，让"激活之后才开始记录"真正成立；只跑一次 */
+const ACH_GATE_FLAG = "ach-gate-v2";
+(function migrateAchGate(){
+  try{
+    if(localStorage.getItem(ACH_GATE_FLAG) === "1") return;
+    /* 没有任何可清的进度时直接打标记，避免首次安装白写一次 3.7MB 存档 */
+    const hasRead = readItems && Object.keys(readItems).length > 0;
+    const hasUnlocked = Object.keys(achievements).some(k =>
+      k !== "menus" && k !== "finaleSeen" && achievements[k] && achievements[k].unlocked === true);
+    const hasMenus = achievements.menus && Object.keys(achievements.menus).length > 0;
+    const hasClear = achievements.decideClear && achievements.decideClear.count > 0;
+    if(hasRead || hasUnlocked || hasMenus || hasClear){
+      resetAllAchievements();
+      firstAchieveSuppress = false;   // 迁移不是手动重置，首次进成就页仍应正常解锁"发现小天地"
+      try{ localStorage.removeItem(ACHIEVE_KEY_OLD); localStorage.removeItem(READ_KEY); }catch(e){}
+      flushSave();
+    }
+    localStorage.setItem(ACH_GATE_FLAG, "1");
+  }catch(e){}
+})();
+
+/* ================= 使用情况导出：汇总 → 压缩 → 加密 → 一串文本 ================= */
+const USAGE_CODE_TAG = "EBU1:";
+const USAGE_PASS = "EmotionBox-Usage-2026-Kaikai";
+const USAGE_PBKDF2_ITER = 120000;
+
+function usageBytesToB64(u8){
+  let s = "";
+  const CH = 0x8000;
+  for(let i=0;i<u8.length;i+=CH) s += String.fromCharCode.apply(null, u8.subarray(i, i+CH));
+  return btoa(s);
+}
+async function usageDeriveKey(salt, usage){
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(USAGE_PASS), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name:"PBKDF2", salt:salt, iterations:USAGE_PBKDF2_ITER, hash:"SHA-256" },
+    base, { name:"AES-GCM", length:256 }, false, [usage]);
+}
+
+/* 汇总：默认口径为"上次导出至今"（首次导出含全部历史）；
+   传 opts.since=0 取全量快照，传 opts.includeOpen=true 连本次未结束的会话一起算 */
+function buildUsageReport(opts){
+  const o = opts || {};
+  const since = (typeof o.since === "number") ? o.since : ((data.usage && data.usage.lastExport) || 0);
+  const now = Date.now();
+  const openMap = (data.usage && data.usage.menuOpens) || {};
+  const menus = data.menus.map(m=>{
+    /* 已读取"统计已读"；旧存档没这个记录时用成就已读兜底 */
+    let read = usageReadCount(m.id, m.items.length);
+    if(!read) read = (readItems[m.id] || []).filter(i => i >= 0 && i < m.items.length).length;
+    const times = (openMap[m.id] || []).filter(t=>t > since);
+    return { id:m.id, title:m.title||"未命名菜单", total:m.items.length, read:read,
+             openCount:times.length, openTimes:times };
+  });
+  const achv = [];
+  Object.keys(achievements).forEach(k=>{
+    if(k === "menus" || k === "finaleSeen") return;
+    const e = achievements[k];
+    if(!e || typeof e !== "object") return;
+    achv.push({ id:k, name:achievementLabel(k, e), unlocked:!!e.unlocked, time:e.time||null });
+  });
+  Object.keys(achievements.menus || {}).forEach(k=>{
+    const e = achievements.menus[k] || {};
+    achv.push({ id:"menu:"+k, name:(e.title||"菜单")+"的全部小纸条", unlocked:!!e.unlocked, time:e.time||null });
+  });
+  const pick = arr => (arr||[]).filter(x=>x && x.t > since).map(x=>({ t:x.t, v:x.v }));
+  const coin = pick(decideLog.coin), dice = pick(decideLog.dice);
+
+  /* 转盘：顺带还原这一次转盘上有哪些选项（历史条目没单独存就向下继承，日志是新→旧排列） */
+  const wheelSrc = decideLog.wheel || [];
+  const wheel = wheelSrc.map((e, i)=>{
+    let opts = (e && Array.isArray(e.o)) ? e.o : null;
+    if(!opts){
+      for(let j=i+1;j<wheelSrc.length;j++){
+        if(wheelSrc[j] && Array.isArray(wheelSrc[j].o)){ opts = wheelSrc[j].o; break; }
+      }
+    }
+    return { e:e, opts:opts };
+  }).filter(x=>x.e && x.e.t > since).map(x=>({ t:x.e.t, v:x.e.v, options:x.opts }));
+  const opens = (data.usage && data.usage.decideOpens) || { coin:0, dice:0, wheel:0 };
+
+  /* 启动会话：导出只取已结束（c=1）且结束时间在区间内的会话，天然不重不漏；
+     在线快照 includeOpen 时把当前这次启动也带上，查看页能实时看到正在进行的一次 */
+  const sessAll = (data.usage && data.usage.sessions) || [];
+  const sessions = sessAll
+    .filter(x=>x && (o.includeOpen ? (x.c === 1 || x === curSession) : x.c === 1) && (x.e || x.s) > since)
+    .map(x=>{
+      const rows = (x.m || [])
+        .map(r=>{
+          const mm = data.menus[r[0]] || {};
+          return { index:r[0], title:mm.title || ("菜单" + (r[0] + 1)), count:r[1], first:r[2], last:r[3] };
+        })
+        .filter(r=>r.count > 0)
+        .sort((a,b)=>b.count - a.count);
+      return {
+        start:x.s,
+        end:x.e || x.s,
+        dur:(x.e ? x.e - x.s : 0),
+        total:rows.reduce((a,b)=>a+b.count, 0),
+        menus:rows,
+        merged:x.k || 1,
+        aggregated:x.agg ? true : undefined
+      };
+    })
+    .sort((a,b)=>a.start - b.start);
+
+  return {
+    v:1, exportedAt:now, since:since,
+    achievements:achv,
+    menus:menus,
+    sessions:sessions,
+    decide:{ coin:coin, dice:dice, wheel:wheel, opens:{ coin:opens.coin||0, dice:opens.dice||0, wheel:opens.wheel||0 } },
+    totals:{
+      menus:menus.length,
+      items:menus.reduce((a,b)=>a+b.total,0),
+      read:menus.reduce((a,b)=>a+b.read,0),
+      opens:menus.reduce((a,b)=>a+b.openCount,0),
+      decide:coin.length+dice.length+wheel.length,
+      sessions:sessions.reduce((a,b)=>a+(b.merged||1),0),
+      sessionNotes:sessions.reduce((a,b)=>a+b.total,0)
+    }
+  };
+}
+
+/* 打包：JSON → deflate-raw（不支持则原样）→ AES-GCM → Base64
+   结构：[1字节压缩标记][16字节salt][12字节iv][密文] */
+async function buildUsageCode(){
+  if(!(window.crypto && crypto.subtle)) throw new Error("no-webcrypto");
+  const report = buildUsageReport();
+  const raw = new TextEncoder().encode(JSON.stringify(report));
+  let flag = 0, bytes = raw;
+  if(typeof CompressionStream === "function"){
+    try{
+      const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+      const buf = await new Response(stream).arrayBuffer();
+      flag = 1; bytes = new Uint8Array(buf);
+    }catch(e){ flag = 0; bytes = raw; }
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await usageDeriveKey(salt, "encrypt");
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name:"AES-GCM", iv:iv }, key, bytes));
+  const out = new Uint8Array(1 + 16 + 12 + ct.length);
+  out[0] = flag;
+  out.set(salt, 1);
+  out.set(iv, 17);
+  out.set(ct, 29);
+  return { code: USAGE_CODE_TAG + usageBytesToB64(out), exportedAt: report.exportedAt };
+}
+
+async function copyPlainText(text){
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  }catch(e){}
+  try{
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly","");
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  }catch(e){ return false; }
+}
+
+/* 剪贴板不可用时的兜底弹层：直接给出一串码，长按全选复制 */
+function showUsageCode(code, onDone){
+  let mask = document.getElementById("usageCodeMask");
+  if(!mask){
+    mask = document.createElement("div");
+    mask.id = "usageCodeMask";
+    mask.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(60,45,45,.45);display:flex;align-items:center;justify-content:center;padding:18px";
+    mask.innerHTML =
+      '<div style="background:#fff;border-radius:16px;padding:14px;width:100%;max-width:420px;box-shadow:0 10px 30px rgba(0,0,0,.18)">'+
+        '<div style="font-size:14px;color:#4B403E;margin-bottom:8px">使用情况导出码（长按全选复制）</div>'+
+        '<textarea id="usageCodeText" readonly style="width:100%;height:120px;font-size:11px;line-height:1.4;border:1px solid #E7D2CE;border-radius:10px;padding:8px;color:#6F5F5C;background:#FAF5F2;resize:none;box-sizing:border-box"></textarea>'+
+        '<div style="display:flex;gap:8px;margin-top:10px">'+
+          '<button id="usageCodeCopy" style="flex:1;padding:9px;border:none;border-radius:10px;background:#D2969F;color:#fff;font-size:13px">复制</button>'+
+          '<button id="usageCodeClose" style="flex:1;padding:9px;border:none;border-radius:10px;background:#F3DADB;color:#B86E79;font-size:13px">关闭</button>'+
+        '</div>'+
+      '</div>';
+    document.body.appendChild(mask);
+  }
+  const ta = mask.querySelector("#usageCodeText");
+  ta.value = code;
+  mask.style.display = "flex";
+  mask.querySelector("#usageCodeCopy").onclick = async ()=>{
+    const ok = await copyPlainText(ta.value);
+    toast(ok ? "已复制" : "请长按文本框手动复制");
+    if(ok && onDone) onDone();
+  };
+  mask.querySelector("#usageCodeClose").onclick = ()=>{ mask.style.display = "none"; };
+  ta.onfocus = ()=>{ try{ ta.select(); }catch(e){} };
+  setTimeout(()=>{ try{ ta.focus(); ta.select(); }catch(e){} }, 60);
+}
+
+let usageHoldTimer = null;
+function clearUsageHold(){
+  if(usageHoldTimer){ clearTimeout(usageHoldTimer); usageHoldTimer = null; }
+}
+function startUsageHold(){
+  clearUsageHold();
+  usageHoldTimer = setTimeout(()=>{
+    usageHoldTimer = null;
+    petMoved = true;            // 长按导出后不再触发单击 / 连击彩蛋
+    clearPetLongPress();
+    exportUsageByLongPress();
+  }, 5000);
+}
+async function exportUsageByLongPress(){
+  try{
+    const { code, exportedAt } = await buildUsageCode();
+    const ok = await copyPlainText(code);
+    if(ok){
+      data.usage.lastExport = exportedAt;
+      markDirty();              // 交给防抖写盘，不在长按结束这一帧整包序列化
+      toast("已复制");
+    }else{
+      showUsageCode(code, ()=>{
+        data.usage.lastExport = exportedAt;
+        markDirty();
+      });
+    }
+  }catch(e){
+    toast("导出失败：" + (e && e.message === "no-webcrypto" ? "当前环境不支持加密" : "请重试"));
+  }
+}
+
+/* ================= 实时上传：本地加密 → 云端快照（腾讯云云函数） =================
+   口径：每次传的是"全量快照"，不是增量。好处是失败重试永远拿最新一份，
+   不会出现半截数据或重复累加；代价只是多几十 KB 流量，可忽略。
+   隐私：加密在本地完成（与导出码同一套 AES-GCM + 口令），服务端和数据库里只有密文。
+   性能：所有触发都走定时器 / 页面隐藏，不在翻页和点击那一帧做序列化与加密。 */
+const UPLOAD_ENDPOINT = "https://willowy-bug-d4g0czh1qda77ee51-1555432720.ap-shanghai.app.tcloudbase.com/eb";
+const UPLOAD_KEY = "eb-9dvy2b4cmf";
+const UPLOAD_MIN_GAP = 8000;       // 两次成功上传之间至少隔 8 秒
+const UPLOAD_BATCH = 4;            // 攒够 4 条阅读就提前传
+const UPLOAD_TICK = 6000;          // 每 6 秒看一眼有没有新数据要传
+const UPLOAD_STATE_KEY = "eb-upload-state-v1";
+
+let upSid = "";
+let upAct = 0;          // 上次上传之后新增的阅读条数
+let upBusy = false;
+let upLastOk = 0;
+let upSentCount = 0;
+let upTimer = null;
+let upDueAt = 0;
+
+function upReadState(){
+  try{ return JSON.parse(localStorage.getItem(UPLOAD_STATE_KEY) || "{}") || {}; }catch(e){ return {}; }
+}
+function upSaveState(extra){
+  try{
+    const cur = upReadState();
+    const next = Object.assign({}, cur, { sid: upSid, lastOk: upLastOk }, extra || {});
+    localStorage.setItem(UPLOAD_STATE_KEY, JSON.stringify(next));
+  }catch(e){}
+}
+(function upInit(){
+  const st = upReadState();
+  upSid = String(st.sid || "");
+  upLastOk = Number(st.lastOk) || 0;
+  if(!upSid){
+    const rnd = new Uint8Array(6);
+    try{ crypto.getRandomValues(rnd); }catch(e){}
+    upSid = "d" + Date.now().toString(36) + Array.prototype.map.call(rnd, x=>("0"+x.toString(16)).slice(-2)).join("");
+    upSaveState();
+  }
+})();
+
+function upNoteActivity(){
+  upAct++;
+  if(upAct >= UPLOAD_BATCH) upSchedule(1500);
+}
+function upSchedule(ms){
+  const at = Date.now() + (ms || 0);
+  if(upTimer && upDueAt <= at) return;
+  if(upTimer){ clearTimeout(upTimer); upTimer = null; }
+  upDueAt = at;
+  upTimer = setTimeout(()=>{
+    upTimer = null; upDueAt = 0;
+    if(upAct > 0 || document.visibilityState === "hidden") upTry();
+  }, Math.max(0, at - Date.now()));
+}
+function upTry(force){
+  if(upBusy) return;
+  if(!navigator.onLine) return;
+  if(!force && Date.now() - upLastOk < UPLOAD_MIN_GAP) return;
+  upNow();
+}
+
+/* 打包：JSON → deflate-raw → AES-GCM → Base64（无前缀，结构同导出码） */
+async function upPackSnapshot(){
+  const rep = buildUsageReport({ since: 0, includeOpen: true });
+  rep.live = 1;
+  rep.sid = upSid;
+  rep.uploadedAt = Date.now();
+  const raw = new TextEncoder().encode(JSON.stringify(rep));
+  let flag = 0, bytes = raw;
+  if(typeof CompressionStream === "function"){
+    try{
+      const buf = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+      flag = 1; bytes = new Uint8Array(buf);
+    }catch(e){ flag = 0; bytes = raw; }
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await usageDeriveKey(salt, "encrypt");
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name:"AES-GCM", iv:iv }, key, bytes));
+  const out = new Uint8Array(1 + 16 + 12 + ct.length);
+  out[0] = flag;
+  out.set(salt, 1);
+  out.set(iv, 17);
+  out.set(ct, 29);
+  return usageBytesToB64(out);
+}
+async function upNow(){
+  if(upBusy) return;
+  if(!(window.crypto && crypto.subtle)) return;
+  upBusy = true;
+  try{
+    const total = upAct;
+    const blob = await upPackSnapshot();
+    const res = await fetch(UPLOAD_ENDPOINT + "/upload", {
+      method:"POST",
+      headers:{ "content-type":"application/json" },
+      body: JSON.stringify({ k: UPLOAD_KEY, sid: upSid, n: total, blob: blob }),
+      keepalive: true,
+      cache: "no-store"
+    });
+    if(!res.ok) throw new Error("HTTP " + res.status);
+
+    upLastOk = Date.now();
+    upSentCount = total;
+    upAct = 0;
+    upSaveState({ pending: 0, lastTry: upLastOk, lastCount: total });
+  }catch(e){
+    upSaveState({ pending: 1, lastTry: Date.now() });
+  }finally{
+    upBusy = false;
+  }
+}
+/* 周期性兜底：有新增数据且距上次成功超过 8 秒就传 */
+setInterval(()=>{
+  if(upAct > 0) upTry();
+  else if(upReadState().pending) upTry();   // 上次失败过，找个时机补传
+}, UPLOAD_TICK);
+
 /* 退出 / 页面隐藏时兜底全量保存，保证成就进度与已读记录不丢失 */
 function persistAll(){
   try{
     data.achievements=achievements;
     data.readItems=readItems;
+    if(curSession) curSession.e = Date.now();
     flushSave();
     saveEggConfig();
     savePetPos();
     saveDecideLog();
   }catch(e){}
 }
-window.addEventListener("pagehide", persistAll);
-window.addEventListener("beforeunload", persistAll);
+/* 真正退出时才把会话标记为结束；切后台只更新最近活动时间 */
+function persistAndClose(){
+  endUsageSession();
+  persistAll();
+  upTry(true);          // 关闭前再抢传一次（keepalive），别等下次打开
+}
+startUsageSession();   // 本次启动 = 一条会话记录（放在所有声明初始化之后）
+setTimeout(()=>{ upTry(true); }, 3000);   // 启动后先传一份（等开屏动画过去再传，避免抢资源）
+window.addEventListener("pagehide", persistAndClose);
+window.addEventListener("beforeunload", persistAndClose);
 window.addEventListener("popstate", ()=>{
   goBack();
 });
 document.addEventListener("visibilitychange", ()=>{
-  if(document.visibilityState === "hidden") persistAll();
+  if(document.visibilityState === "hidden"){
+    persistAll();
+    if(upAct > 0 || upReadState().pending) upTry(true);   // 切后台：立刻传，不再等 8 秒间隔
+  }else{
+    if(upReadState().pending) upSchedule(1200);
+  }
 });
+window.addEventListener("online", ()=>{ if(upReadState().pending) upSchedule(1200); });
 </script>
 </body>
 </html>
