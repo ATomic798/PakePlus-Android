@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>情绪盒子 · 使用情况解压</title>
+<style>
+  :root{
+    --bg:#FAF5F2; --bg-soft:#F6E9E7; --card:#FFFFFF;
+    --ink:#4B403E; --ink-soft:#6F5F5C; --ink-faint:#9C8C89; --line:#EFDEDA;
+    --pink:#D2969F; --pink-deep:#B86E79; --pink-soft:#F3DADB;
+    --amber:#C8A06A; --amber-soft:#F6ECDD;
+    --green:#7E9C86; --green-soft:#E5EEE7;
+    --shadow-sm:0 4px 14px rgba(199,139,147,.10);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:15px;line-height:1.65;padding-bottom:112px;
+  }
+  header{
+    position:sticky;top:0;z-index:10;background:rgba(250,245,242,.94);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);padding:13px 18px;
+  }
+  header h1{margin:0;font-size:16px;font-weight:600;letter-spacing:.4px}
+  header p{margin:2px 0 0;font-size:12px;color:var(--ink-soft)}
+  main{max-width:760px;margin:0 auto;padding:16px}
+
+  .card{background:var(--card);border-radius:16px;padding:16px;box-shadow:var(--shadow-sm);margin-bottom:14px}
+  .card.slim{padding:12px 16px}
+
+  label{display:block;font-size:13px;color:var(--ink-soft);margin-bottom:8px}
+  textarea{
+    width:100%;height:120px;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:10px;
+    font-size:12px;line-height:1.5;color:var(--ink-soft);background:var(--bg);
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;outline:none;
+  }
+  textarea:focus{border-color:var(--pink)}
+  .inp{
+    width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 11px;margin-bottom:8px;
+    font-size:12.5px;color:var(--ink-soft);background:var(--bg);outline:none;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  .inp:focus{border-color:var(--pink)}
+  .row{display:flex;gap:10px;margin-top:12px}
+  button{flex:1;border:none;border-radius:12px;padding:11px 12px;font-size:14px;font-family:inherit;cursor:pointer;transition:transform .12s ease}
+  button:active{transform:scale(.985)}
+  .btn-main{background:var(--pink);color:#fff;box-shadow:0 6px 16px rgba(210,150,159,.26)}
+  .btn-ghost{background:var(--pink-soft);color:var(--pink-deep)}
+  .link-btn{flex:0 0 auto;background:none;border:none;color:var(--pink-deep);font-size:12px;padding:2px 0;cursor:pointer;text-align:left}
+  .hint{font-size:12px;color:var(--ink-soft);margin-top:10px}
+  .err{font-size:13px;color:#C0504D;margin-top:10px;display:none}
+  #pasteCard.collapsed textarea,#pasteCard.collapsed .row,#pasteCard.collapsed .hint{display:none}
+  #btnExpand{display:none}
+  #pasteCard.collapsed #btnExpand{display:inline-block}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px}
+  .stat{background:var(--bg-soft);border-radius:12px;padding:10px 8px;text-align:center}
+  .stat b{display:block;font-size:20px;color:var(--pink-deep);font-weight:600;font-variant-numeric:tabular-nums}
+  .stat span{font-size:11px;color:var(--ink-soft)}
+
+  /* ===== 可折叠板块 ===== */
+  details.acc{padding:0;overflow:hidden}
+  details.acc>summary{
+    list-style:none;cursor:pointer;padding:15px 16px;display:flex;align-items:center;gap:8px;
+    font-size:15px;font-weight:600;
+  }
+  details.acc>summary::-webkit-details-marker{display:none}
+  details.acc>summary::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--pink);flex:0 0 auto}
+  details.acc>summary .badge{font-size:11px;font-weight:400;color:var(--ink-soft);background:var(--bg-soft);border-radius:999px;padding:1px 8px}
+  h2 .badge{font-size:11px;font-weight:400;color:var(--ink-soft);background:var(--bg-soft);border-radius:999px;padding:1px 8px;margin-left:4px;vertical-align:2px}
+  details.acc>summary .chev{margin-left:auto;color:var(--ink-faint);font-size:13px;transition:transform .18s ease}
+  details.acc[open]>summary .chev{transform:rotate(90deg)}
+  .acc-body{padding:0 16px 16px}
+
+  h2{font-size:15px;margin:0 0 4px;font-weight:600;display:flex;align-items:center;gap:8px}
+  h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--pink)}
+  h2 .badge{font-size:11px;font-weight:400;color:var(--ink-soft);background:var(--bg-soft);border-radius:999px;padding:1px 8px}
+  .sub{font-size:12px;color:var(--ink-soft);margin:0 0 12px}
+
+  /* ===== 启动会话时间线 ===== */
+  .sess{border-left:3px solid var(--pink-soft);padding:2px 0 2px 12px;margin-bottom:16px}
+  .sess:last-child{margin-bottom:0}
+  .sess-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .sess-head .when{font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums}
+  .sess-head .meta{font-size:11.5px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+  .sess-head .meta b{color:var(--pink-deep);font-weight:600}
+  .tl{display:flex;flex-direction:column;gap:5px}
+  .tl-row{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+  .tl-row .t{flex:0 0 44px;color:var(--ink-faint);font-size:11.5px;font-variant-numeric:tabular-nums;padding-top:2px}
+  .tl-row .dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:var(--pink);margin-top:8px}
+  .tl-row.k-decide .dot{background:var(--amber)}
+  .tl-row.k-ach .dot{background:var(--green)}
+  .tl-row .what{flex:1;min-width:0}
+  .tl-row .what .menu{font-weight:600}
+  .tl-row .what .num{color:var(--pink-deep);font-weight:600}
+  .tl-row .what .range{color:var(--ink-faint);font-size:11.5px;margin-left:6px;font-variant-numeric:tabular-nums}
+  .tl-row .what .val{color:var(--amber);font-weight:600}
+  .sess-empty{font-size:12.5px;color:var(--ink-soft);background:var(--bg);border-radius:10px;padding:8px 10px}
+
+  /* ===== 图表 ===== */
+  .chart{display:flex;flex-direction:column;gap:6px;margin:6px 0 10px}
+  .chart-row{display:flex;align-items:center;gap:8px;font-size:12.5px}
+  .chart-row .lb{flex:0 0 62px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chart-row .tr{flex:1;height:9px;border-radius:5px;background:var(--bg-soft);overflow:hidden;min-width:40px}
+  .chart-row .tr i{display:block;height:100%;border-radius:5px;background:var(--pink);min-width:2px}
+  .chart-row.amber .tr i{background:var(--amber)}
+  .chart-row .vl{flex:0 0 auto;min-width:22px;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  .chart-note{font-size:11.5px;color:var(--ink-faint);margin:-4px 0 10px}
+
+  .ring-wrap{display:flex;align-items:center;gap:14px;margin:4px 0 12px}
+  .ring{
+    width:76px;height:76px;border-radius:50%;flex:0 0 auto;
+    display:flex;align-items:center;justify-content:center;position:relative;
+  }
+  .ring::after{content:"";position:absolute;inset:10px;border-radius:50%;background:var(--card)}
+  .ring span{position:relative;z-index:1;font-size:14px;font-weight:600;color:var(--green)}
+  .ring-txt{font-size:12.5px;color:var(--ink-soft)}
+  .ring-txt b{display:block;font-size:16px;color:var(--ink)}
+
+  /* ===== 列表通用 ===== */
+  .item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line)}
+  .item:last-child{border-bottom:none}
+  .item .name{flex:1;min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .meta{font-size:11.5px;color:var(--ink-soft);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .pill{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--bg-soft);color:var(--ink-soft);white-space:nowrap}
+  .pill.on{background:var(--pink-soft);color:var(--pink-deep)}
+  .menu-row{padding:11px 0;border-bottom:1px dashed var(--line)}
+  .menu-row:last-child{border-bottom:none;padding-bottom:0}
+  .menu-head{display:flex;align-items:baseline;gap:8px}
+  .menu-head .name{flex:1;font-size:14px;font-weight:600}
+  .menu-head .num{font-size:12px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+  .bar{height:5px;border-radius:3px;background:var(--bg-soft);overflow:hidden;margin-top:7px}
+  .bar i{display:block;height:100%;background:var(--pink);border-radius:3px}
+  .bar.thin{height:4px;margin-top:5px}
+  .bar.thin i{background:var(--amber)}
+  .times{font-size:11.5px;color:var(--ink-soft);margin-top:6px;word-break:break-all;display:none;font-variant-numeric:tabular-nums}
+  .times.show{display:block}
+  .toggle{flex:0 0 auto;background:none;border:none;color:var(--pink-deep);font-size:11.5px;padding:0;cursor:pointer}
+  .log{font-size:12.5px;color:var(--ink-soft);padding:7px 0;border-bottom:1px dashed var(--line)}
+  .log:last-child{border-bottom:none}
+  .log-main{display:flex;gap:10px;align-items:baseline}
+  .log .t{color:var(--ink-faint);white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11.5px}
+  .log .v{color:var(--ink);flex:1;font-weight:600}
+  .log .opts{font-size:11px;color:var(--ink-faint);margin-top:3px;padding-left:2px}
+  .empty{font-size:13px;color:var(--ink-soft);padding:6px 0}
+  .more{font-size:12px;color:var(--pink-deep);padding:8px 0 0;cursor:pointer}
+  #result{display:none}
+  footer{text-align:center;font-size:11px;color:#BCABA8;margin-top:16px}
+
+  /* ===== 同款底部胶囊导航 ===== */
+  .bottom-nav{
+    position:fixed;left:16px;right:16px;bottom:16px;z-index:90;max-width:760px;margin:0 auto;
+    display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:nowrap;
+    height:76px;box-sizing:border-box;overflow:hidden;
+    background:rgba(255,255,255,.55);backdrop-filter:blur(20px) saturate(1.1);-webkit-backdrop-filter:blur(20px) saturate(1.1);
+    border:1px solid var(--line);border-radius:30px;padding:10px 16px;
+    box-shadow:0 10px 30px rgba(199,139,147,.18);
+  }
+  .brand{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto;padding:6px 8px;align-items:flex-start;text-align:left}
+  .brand h1{font-size:13.5px;font-weight:600;letter-spacing:.03em;line-height:1.32;max-width:106px;color:var(--ink);text-align:center}
+  .brand span{font-size:12px;color:var(--ink-soft);letter-spacing:.12em;text-align:center}
+  .pet-track{position:relative;flex:1 1 auto;min-width:24px;height:48px;display:flex;align-items:center}
+  .icon-btn{
+    border-radius:18px;background:transparent;box-sizing:border-box;border:none;cursor:pointer;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex-shrink:0;
+    color:var(--pink-deep);font-family:inherit;font-size:11px;
+    transition:transform .2s ease,background .2s ease;
+  }
+  .icon-btn:active{transform:scale(.94)}
+  .icon-btn svg{width:21px;height:21px}
+  .icon-btn.text-btn{width:auto;padding:6px 8px;font-size:11px;gap:3px}
+  .pet-thumb{position:absolute;top:50%;left:0;transform:translateY(-50%);white-space:nowrap}
+  .pet-thumb .pet-icon{width:26px;height:26px;object-fit:contain;display:block}
+  .nav-actions{display:flex;align-items:center;gap:2px;flex-shrink:0}
+
+  /* ===== 页面框架 ===== */
+  .page-head{margin:4px 2px 14px}
+  .page-head h1{font-size:19px;font-weight:600;letter-spacing:.3px;margin:0}
+  .page-head p{margin:3px 0 0;font-size:12.5px;color:var(--ink-soft)}
+  .primary-btn{
+    width:100%;border:none;border-radius:18px;padding:15px 20px;font-size:15px;font-weight:600;
+    background:var(--pink);color:#fff;box-shadow:0 8px 20px rgba(210,150,159,.30);cursor:pointer;font-family:inherit;
+    transition:transform .12s ease;
+  }
+  .primary-btn:active{transform:scale(.985)}
+  #pageSettings .card{margin-bottom:14px}
+</style>
+<style id="limeGlass">
+/* ===== 青柠深色 · 液态玻璃（覆盖层） ===== */
+:root{
+  --bg:#1B1D1E; --bg-soft:rgba(255,255,255,.055); --card:rgba(255,255,255,.075);
+  --ink:#EDF1EA; --ink-soft:#A2A9A3; --ink-faint:#767E78; --line:rgba(255,255,255,.10);
+  --pink:#C7F24B; --pink-deep:#C7F24B; --pink-soft:rgba(199,242,75,.14);
+  --amber:#E3C27A; --amber-soft:rgba(227,194,122,.14);
+  --green:#C7F24B; --green-soft:rgba(199,242,75,.14);
+  --shadow-sm:0 12px 32px rgba(0,0,0,.38);
+  --gl:linear-gradient(158deg,rgba(255,255,255,.085),rgba(255,255,255,.042));
+  --gl-line:rgba(255,255,255,.105);
+  --gl-hi:inset 0 1px 0 rgba(255,255,255,.14);
+  --gl-shadow:0 14px 34px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.14);
+}
+html{background:#232527;min-height:100%}
+body{
+  background:transparent;
+  color:var(--ink);
+  -webkit-font-smoothing:antialiased;
+  position:relative;z-index:0;
+}
+/* 背景三团色斑：贴屏幕边缘，极慢漂移 */
+body::before{
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background-image:
+    radial-gradient(closest-side, rgba(199,242,75,.22), rgba(199,242,75,0) 74%),
+    radial-gradient(closest-side, rgba(84,118,190,.22), rgba(84,118,190,0) 74%),
+    radial-gradient(closest-side, rgba(140,215,130,.14), rgba(140,215,130,0) 76%);
+  background-size:92vmin 84vmin, 84vmin 76vmin, 96vmin 88vmin;
+  background-repeat:no-repeat;
+  background-position:-26vmin -30vmin, calc(100% + 22vmin) -26vmin, 50% calc(100% + 30vmin);
+  animation:bgDrift 80s ease-in-out infinite alternate;
+}
+@keyframes bgDrift{
+  0%  {background-position:-26vmin -30vmin, calc(100% + 22vmin) -26vmin, 50% calc(100% + 30vmin)}
+  40% {background-position:-14vmin -16vmin, calc(100% + 10vmin) -14vmin, 58% calc(100% + 18vmin)}
+  70% {background-position:-30vmin -22vmin, calc(100% + 30vmin) -32vmin, 42% calc(100% + 34vmin)}
+  100%{background-position:-18vmin -34vmin, calc(100% + 16vmin) -18vmin, 54% calc(100% + 24vmin)}
+}
+
+/* 顶栏：磨砂条 */
+header{
+  background:rgba(30,32,33,.60);
+  -webkit-backdrop-filter:blur(22px) saturate(160%);backdrop-filter:blur(22px) saturate(160%);
+  border-bottom:1px solid rgba(255,255,255,.075);
+  box-shadow:0 1px 0 rgba(0,0,0,.35);
+}
+header h1{color:#F2F5EF}
+header p{color:var(--ink-soft)}
+
+/* 卡片：半透明玻璃 */
+.card{
+  background:var(--gl);
+  -webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);
+  border:1px solid var(--gl-line);border-radius:20px;
+  box-shadow:var(--gl-shadow);
+}
+.stat{
+  background:linear-gradient(160deg,rgba(255,255,255,.075),rgba(255,255,255,.035));
+  border:1px solid rgba(255,255,255,.075);border-radius:14px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09);
+}
+.stat b{color:var(--pink)}
+.stat span{color:var(--ink-soft)}
+
+/* 表单 */
+label{color:#B7BEB6}
+.inp,textarea{
+  background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.09);color:#DCE3DA;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.35);
+}
+.inp::placeholder,textarea::placeholder{color:#767E78}
+.inp:focus,textarea:focus{border-color:rgba(199,242,75,.55);box-shadow:0 0 0 3px rgba(199,242,75,.13), inset 0 1px 2px rgba(0,0,0,.35)}
+
+/* 按钮 */
+.btn-main,.primary-btn{
+  background:linear-gradient(180deg,#D8FB70,#C7F24B);color:#1A1D16;
+  box-shadow:0 8px 22px rgba(199,242,75,.22), inset 0 1px 0 rgba(255,255,255,.55);
+}
+.btn-ghost{
+  background:rgba(255,255,255,.065);color:#DDE4DB;
+  border:1px solid rgba(255,255,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.07);
+}
+.link-btn,.toggle,.more{color:var(--pink)}
+.hint{color:var(--ink-soft)}
+.err{color:#FF8C82}
+
+/* 折叠区标题条 */
+details.acc>summary::before,h2::before{background:var(--pink);box-shadow:0 0 10px rgba(199,242,75,.45)}
+details.acc>summary .badge,h2 .badge,.pill{
+  background:rgba(255,255,255,.075);color:var(--ink-soft);border:1px solid rgba(255,255,255,.06)
+}
+.pill.on{background:rgba(199,242,75,.15);color:var(--pink);border-color:rgba(199,242,75,.25)}
+details.acc[open]>summary .chev{color:var(--ink-faint)}
+
+/* 时间线 / 图表 / 进度 */
+.sess{border-left-color:rgba(199,242,75,.32)}
+.sess-head .when{color:#F0F3EE}
+.sess-head .meta b{color:var(--pink)}
+.sess-empty{background:rgba(255,255,255,.05);color:var(--ink-soft)}
+.tl-row .dot{background:var(--pink);box-shadow:0 0 8px rgba(199,242,75,.5)}
+.tl-row.k-ach .dot{background:var(--pink)}
+.tl-row.k-decide .dot{background:var(--amber);box-shadow:0 0 8px rgba(227,194,122,.4)}
+.tl-row .what .num{color:var(--pink)}
+.tl-row .what .val{color:var(--amber)}
+.chart-row .tr{background:rgba(255,255,255,.075)}
+.chart-row .tr i{background:linear-gradient(90deg,#B6E03C,#D8FB70);box-shadow:0 0 10px rgba(199,242,75,.35)}
+.chart-row.amber .tr i{background:linear-gradient(90deg,#D3B06A,#EBD49A)}
+.bar{background:rgba(255,255,255,.075)}
+.bar i{background:linear-gradient(90deg,#B6E03C,#D8FB70)}
+.bar.thin i{background:linear-gradient(90deg,#D3B06A,#EBD49A)}
+
+.ring{box-shadow:0 0 0 1px rgba(255,255,255,.07), 0 10px 26px rgba(0,0,0,.35)}
+.ring::after{background:#26282A;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+.ring span{color:#F2F5EF;text-shadow:0 0 12px rgba(199,242,75,.35)}
+.ring-txt{color:var(--ink-soft)}
+.ring-txt b{color:#F2F5EF}
+
+/* 列表 */
+.item,.menu-row,.log{border-bottom-color:rgba(255,255,255,.075)}
+.item .name,.menu-head .name{color:#EAEEE8}
+.empty{color:var(--ink-soft)}
+footer{color:#6C746E}
+
+/* 底部胶囊导航：深色玻璃（无动画，实时磨砂） */
+.bottom-nav{
+  background:rgba(34,37,38,.62);
+  -webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);
+  border:1px solid rgba(255,255,255,.13);
+  box-shadow:0 16px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.16);
+}
+.brand h1{color:#F2F5EF}
+.brand span{color:var(--ink-soft)}
+.icon-btn{color:var(--pink)}
+.icon-btn:active{background:rgba(255,255,255,.07)}
+
+/* 实色降级 */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .card{background:#2A2C2E}
+  .bottom-nav{background:#2A2C2E}
+  header{background:#232527}
+}
+@media (prefers-reduced-motion:reduce){
+  body::before{animation:none}
+}
+</style>
+</head>
+<body>
+<nav class="bottom-nav">
+  <div class="brand">
+    <h1>情绪盒子的<br>使用记录</h1>
+  </div>
+  <div class="nav-actions">
+    <button class="icon-btn text-btn" id="btnFetch" title="拉取最新记录">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3.2-6.9"/><path d="M21 3.5V9h-5.4"/></svg>
+      <span id="btnFetchLabel">拉取</span>
+    </button>
+    <button class="icon-btn text-btn" id="btnNavSettings" title="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      设置
+    </button>
+    <button class="icon-btn text-btn" id="btnNavHome" title="完成" style="display:none">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+      完成
+    </button>
+  </div>
+</nav>
+<main>
+  <section id="pageHome" class="page">
+    <div class="page-head">
+      <h1>使用情况</h1>
+      <p>点底部「拉取最新记录」，拉取情绪盒子上传的最新一份记录</p>
+    </div>
+    <div class="hint" id="onlineHint" style="text-align:center">地址与令牌已内置，点一下就能拉。</div>
+    <div class="err" id="onlineErr" style="text-align:center"></div>
+
+  <div id="result">
+    <div class="card">
+      <h2>概览</h2>
+      <div class="stats" id="stats"></div>
+      <div class="hint" id="range"></div>
+    </div>
+
+    <details class="card acc" id="secSess" open>
+      <summary>启动会话 <span class="badge" id="sessBadge"></span><span class="chev">›</span></summary>
+      <div class="acc-body">
+        <div class="sub" id="sessHint"></div>
+        <div id="sessList"></div>
+      </div>
+    </details>
+
+    <details class="card acc" id="secMenus" open>
+      <summary>菜单阅读与打开 <span class="badge" id="menuBadge"></span><span class="chev">›</span></summary>
+      <div class="acc-body" id="menuList"></div>
+    </details>
+
+    <details class="card acc" id="secAch" open>
+      <summary>成就与彩蛋 <span class="badge" id="achBadge"></span><span class="chev">›</span></summary>
+      <div class="acc-body" id="achList"></div>
+    </details>
+
+    <details class="card acc" id="secDecide" open>
+      <summary>决策记录 <span class="badge" id="decideBadge"></span><span class="chev">›</span></summary>
+      <div class="acc-body" id="decideList"></div>
+    </details>
+
+    <div class="card slim">
+      <div class="row" style="margin-top:0">
+        <button class="btn-ghost" id="btnDownload">下载 JSON</button>
+      </div>
+    </div>
+  </div>
+  </section>
+
+  <section id="pageSettings" class="page" hidden>
+    <div class="page-head">
+      <h1>设置</h1>
+      <p>服务地址、读取令牌，以及导出码解压</p>
+    </div>
+
+    <div class="card" id="onlineCard">
+      <label for="apiBase">在线数据</label>
+      <input class="inp" id="apiBase" placeholder="服务地址，例如 https://xxx.service.tcloudbase.com/eb" />
+      <input class="inp" id="apiToken" placeholder="读取令牌 READ_TOKEN" />
+      <div class="row">
+        <button class="btn-ghost" id="btnWipe">清空记录</button>
+      </div>
+      <div class="hint">地址与令牌会记在本机浏览器里，下次打开自动带出。</div>
+      <div class="hint" id="wipeHint"></div>
+      <div class="err" id="wipeErr"></div>
+    </div>
+
+    <div class="card" id="pasteCard">
+      <label for="code">导出码</label>
+      <textarea id="code" placeholder="EBU1:..."></textarea>
+      <div class="row">
+        <button class="btn-main" id="btnDecrypt">解密查看</button>
+        <button class="btn-ghost" id="btnClear">清空</button>
+      </div>
+      <div class="hint">支持直接粘贴，也可以长按输入框选“粘贴”。</div>
+      <button class="link-btn" id="btnExpand">换一个导出码</button>
+      <div class="err" id="err"></div>
+    </div>
+  </section>
+
+  <footer>数据只在本机浏览器内解密，不会发送到任何服务器</footer>
+</main>
+
+<script>
+const USAGE_CODE_TAG = "EBU1:";
+const USAGE_PASS = "EmotionBox-Usage-2026-Kaikai";
+const USAGE_PBKDF2_ITER = 120000;
+
+function bytesToB64(u8){
+  let s = "";
+  const CH = 0x8000;
+  for(let i=0;i<u8.length;i+=CH) s += String.fromCharCode.apply(null, u8.subarray(i, i+CH));
+  return btoa(s);
+}
+function b64ToBytes(b64){
+  const s = atob(b64);
+  const u8 = new Uint8Array(s.length);
+  for(let i=0;i<s.length;i++) u8[i] = s.charCodeAt(i);
+  return u8;
+}
+async function deriveKey(salt){
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(USAGE_PASS), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name:"PBKDF2", salt:salt, iterations:USAGE_PBKDF2_ITER, hash:"SHA-256" },
+    base, { name:"AES-GCM", length:256 }, false, ["decrypt"]);
+}
+async function decryptCode(code){
+  code = String(code||"").trim();
+  if(!code) throw new Error("没有可解密的数据");
+  // 导出码带 EBU1: 前缀；云端快照是裸 Base64，两种都接
+  if(code.startsWith(USAGE_CODE_TAG)) code = code.slice(USAGE_CODE_TAG.length);
+  let buf;
+  try{ buf = b64ToBytes(code.replace(/\s+/g,"")); }catch(e){ throw new Error("内容不完整，可能复制时被截断"); }
+  if(buf.length < 30) throw new Error("内容不完整，可能复制时被截断");
+  const flag = buf[0];
+  const salt = buf.slice(1,17);
+  const iv = buf.slice(17,29);
+  const ct = buf.slice(29);
+  const key = await deriveKey(salt);
+  let plain;
+  try{
+    plain = new Uint8Array(await crypto.subtle.decrypt({ name:"AES-GCM", iv:iv }, key, ct));
+  }catch(e){ throw new Error("解密失败：内容不完整或被改动过"); }
+  let raw = plain;
+  if(flag === 1){
+    if(typeof DecompressionStream !== "function") throw new Error("当前浏览器不支持解压，请换用较新的浏览器");
+    const stream = new Blob([plain]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    raw = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+
+/* ---------- 格式化 ---------- */
+function fmt(ts){
+  if(!ts) return "—";
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes());
+}
+function hm(ts){
+  if(!ts) return "";
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2,"0");
+  return p(d.getHours())+":"+p(d.getMinutes());
+}
+function durText(ms){
+  if(!ms || ms < 0) return "—";
+  const m = Math.round(ms/60000);
+  if(m < 1) return "不到 1 分钟";
+  if(m < 60) return m + " 分钟";
+  const h = Math.floor(m/60), r = m%60;
+  return r ? (h + " 小时 " + r + " 分钟") : (h + " 小时");
+}
+function esc(s){
+  return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+const DECIDE_LABEL = { coin:"抛硬币", dice:"抛骰子", wheel:"转盘" };
+
+/* 横向条形图：rows = [{label, value}] */
+function barChart(rows, tone){
+  const max = Math.max(1, ...rows.map(r=>r.value));
+  return '<div class="chart">' + rows.map(r=>{
+    const w = (r.value/max*100).toFixed(1);
+    return '<div class="chart-row'+(tone?" "+tone:"")+'">'+
+      '<span class="lb" title="'+esc(r.label)+'">'+esc(r.label)+'</span>'+
+      '<span class="tr"><i style="width:'+w+'%"></i></span>'+
+      '<span class="vl">'+esc(r.value)+'</span>'+
+    '</div>';
+  }).join("") + '</div>';
+}
+/* 计数聚合 */
+function countBy(list, keyFn){
+  const map = new Map();
+  list.forEach(x=>{
+    const k = keyFn(x);
+    map.set(k, (map.get(k)||0)+1);
+  });
+  return Array.from(map.entries()).map(([label, value])=>({ label:label, value:value }))
+    .sort((a,b)=>b.value - a.value);
+}
+
+/* ---------- 会话时间线 ---------- */
+function buildTimeline(sess, next, data){
+  const start = sess.start;
+  const upper = next ? next.start : ((sess.end || start) + 30*60*1000);
+  const inWin = t => t >= start && t < upper;
+  const events = [];
+
+  const readTitles = new Set();
+  (sess.menus||[]).forEach(m=>{
+    readTitles.add(m.title);
+    events.push({ t:m.first||start, kind:"read", title:m.title, count:m.count, last:m.last });
+  });
+
+  const seenOpen = new Set();
+  (data.menus||[]).forEach(m=>{
+    (m.openTimes||[]).forEach(t=>{
+      if(!inWin(t)) return;
+      if(readTitles.has(m.title)) return;
+      if(seenOpen.has(m.title)) return;
+      seenOpen.add(m.title);
+      events.push({ t:t, kind:"open", title:m.title });
+    });
+  });
+
+  ["coin","dice","wheel"].forEach(k=>{
+    (((data.decide||{})[k])||[]).forEach(x=>{
+      if(x && inWin(x.t)) events.push({ t:x.t, kind:"decide", key:k, value:x.v, options:x.options });
+    });
+  });
+
+  (data.achievements||[]).forEach(a=>{
+    if(a && a.unlocked && a.time && inWin(a.time)) events.push({ t:a.time, kind:"ach", title:a.name||a.id });
+  });
+
+  events.sort((a,b)=>a.t-b.t);
+  return events;
+}
+
+function renderTimeline(events){
+  if(!events.length) return '<div class="sess-empty">这次只打开了盒子，没有翻纸条</div>';
+  return '<div class="tl">' + events.map(e=>{
+    let what = "";
+    if(e.kind === "read"){
+      const lastHm = e.last && e.last !== e.t ? " – " + hm(e.last) : "";
+      what = '在 <span class="menu">' + esc(e.title) + '</span> 看了 <span class="num">' + esc(e.count) + '</span> 条' +
+             '<span class="range">' + hm(e.t) + lastHm + '</span>';
+    }else if(e.kind === "open"){
+      what = '打开 <span class="menu">' + esc(e.title) + '</span>';
+    }else if(e.kind === "decide"){
+      what = esc(DECIDE_LABEL[e.key] || "决策") + ' → <span class="val">' + esc(e.value) + '</span>';
+    }else if(e.kind === "ach"){
+      what = '解锁成就 <span class="menu">' + esc(e.title) + '</span>';
+    }
+    return '<div class="tl-row k-'+e.kind+'"><span class="t">'+hm(e.t)+'</span><span class="dot"></span><span class="what">'+what+'</span></div>';
+  }).join("") + '</div>';
+}
+
+let current = null;
+const SESS_PREVIEW = 12;
+
+function render(data){
+  current = data;
+  const t = data.totals || {};
+  document.getElementById("stats").innerHTML =
+    '<div class="stat"><b>'+esc(t.read||0)+'</b><span>已读纸条</span></div>'+
+    '<div class="stat"><b>'+esc(t.opens||0)+'</b><span>菜单打开</span></div>'+
+    '<div class="stat"><b>'+esc(t.decide||0)+'</b><span>决策次数</span></div>'+
+    '<div class="stat"><b>'+esc(t.sessions||0)+'</b><span>启动次数</span></div>';
+  document.getElementById("range").textContent =
+    "统计区间：" + (data.since ? fmt(data.since) : "从最开始") + " → " + fmt(data.exportedAt);
+
+  /* ===== 启动会话 ===== */
+  const sess = (data.sessions||[]).slice().sort((a,b)=>a.start-b.start);
+  const list = document.getElementById("sessList");
+  const nSess = t.sessions || sess.length;
+  const nNotes = t.sessionNotes || 0;
+  document.getElementById("sessBadge").textContent = nSess + " 次";
+  document.getElementById("sessHint").textContent = sess.length
+    ? ("共 " + nSess + " 次启动，累计看过 " + nNotes + " 条（平均每次 " + (nSess? (nNotes/nSess).toFixed(1) : "0") + " 条）")
+    : "";
+
+  if(!sess.length){
+    list.innerHTML = '<div class="empty">本区间没有已结束的启动会话；正在进行的这次会在下次导出时出现</div>';
+  }else{
+    const ordered = sess.map((s,i)=>({ s:s, next:sess[i+1] })).reverse();
+    list.innerHTML = ordered.map((item, idx)=>{
+      const s = item.s;
+      const events = buildTimeline(s, item.next, data);
+      const dur = s.dur ? s.dur : ((s.end||s.start) - s.start);
+      const head = '<div class="sess-head">'+
+        '<span class="when">'+fmt(s.start)+'</span>'+
+        '<span class="meta">看了 <b>'+esc(s.total||0)+'</b> 条 · 停留 '+esc(durText(dur))+
+          (s.aggregated ? ' · 聚合 '+esc(s.merged||0)+' 次启动' : '')+'</span>'+
+      '</div>';
+      return '<div class="sess"'+(idx < SESS_PREVIEW ? '' : ' data-more="1" style="display:none"')+'>'+head+renderTimeline(events)+'</div>';
+    }).join("");
+
+    if(ordered.length > SESS_PREVIEW){
+      const btn = document.createElement("button");
+      btn.className = "link-btn";
+      btn.style.marginTop = "4px";
+      btn.textContent = "展开更早的 " + (ordered.length - SESS_PREVIEW) + " 次启动";
+      btn.onclick = ()=>{
+        list.querySelectorAll('.sess[data-more="1"]').forEach(el=>{ el.style.display = "block"; });
+        btn.remove();
+      };
+      list.appendChild(btn);
+    }
+  }
+
+  /* ===== 菜单阅读与打开（条形图 + 进度） ===== */
+  const menus = data.menus || [];
+  const maxOpen = Math.max(1, ...menus.map(m=>m.openCount||0));
+  document.getElementById("menuBadge").textContent = menus.length + " 个菜单";
+  document.getElementById("menuList").innerHTML = menus.length
+    ? '<div class="chart-note">上条：已读占该菜单全部纸条的比例；下条：本区间打开次数（相对最多的那个菜单）</div>' +
+      menus.map((m,i)=>{
+        const pct = m.total ? Math.round((m.read/m.total)*100) : 0;
+        const openPct = Math.round(((m.openCount||0)/maxOpen)*100);
+        const times = (m.openTimes||[]).map(fmt).join("、");
+        return '<div class="menu-row">'+
+          '<div class="menu-head"><span class="name">'+esc(m.title)+'</span>'+
+            '<span class="num">已读 '+esc(m.read)+' / '+esc(m.total)+'（'+pct+'%）</span></div>'+
+          '<div class="bar"><i style="width:'+pct+'%"></i></div>'+
+          '<div class="bar thin"><i style="width:'+openPct+'%"></i></div>'+
+          '<div class="menu-head" style="margin-top:6px"><span class="num">本区间打开 '+esc(m.openCount||0)+' 次</span>'+
+            ((m.openTimes&&m.openTimes.length)?'<button class="toggle" data-idx="'+i+'">展开时间</button>':'')+'</div>'+
+          ((m.openTimes&&m.openTimes.length)?'<div class="times" id="times-'+i+'">'+esc(times)+'</div>':'')+
+        '</div>';
+      }).join("")
+    : '<div class="empty">暂无菜单数据</div>';
+
+  /* ===== 成就（环形 + 列表） ===== */
+  const ach = data.achievements || [];
+  const achOn = ach.filter(a=>a.unlocked).length;
+  const pctAch = ach.length ? Math.round((achOn/ach.length)*100) : 0;
+  document.getElementById("achBadge").textContent = achOn + " / " + ach.length + " 已解锁";
+  document.getElementById("achList").innerHTML = ach.length
+    ? '<div class="ring-wrap">'+
+        '<div class="ring" style="background:conic-gradient(var(--green) 0 '+pctAch+'%, var(--bg-soft) '+pctAch+'% 100%)"><span>'+pctAch+'%</span></div>'+
+        '<div class="ring-txt"><b>'+achOn+' / '+ach.length+'</b>已解锁的成就与彩蛋</div>'+
+      '</div>'+
+      ach.map(a=>'<div class="item"><span class="name">'+esc(a.name||a.id)+'</span>'+
+        '<span class="pill '+(a.unlocked?"on":"")+'">'+(a.unlocked?"已解锁":"未解锁")+'</span>'+
+        '<span class="meta">'+(a.unlocked?fmt(a.time):"—")+'</span></div>').join("")
+    : '<div class="empty">暂无成就数据</div>';
+
+  /* ===== 决策（图表 + 记录） ===== */
+  const d = data.decide || {};
+  const opens = d.opens || {};
+  const blocks = [
+    { key:"coin", label:"硬币", tone:"amber", order:["正面","反面"] },
+    { key:"dice", label:"骰子", tone:"amber", order:["1","2","3","4","5","6"] },
+    { key:"wheel", label:"转盘", tone:"amber", order:null }
+  ];
+  const totalDecide = (d.coin||[]).length + (d.dice||[]).length + (d.wheel||[]).length;
+  document.getElementById("decideBadge").textContent = totalDecide + " 次结果";
+
+  document.getElementById("decideList").innerHTML = blocks.map(b=>{
+    const items = (d[b.key] || []).slice();   // 新 → 旧
+    const head = '<div class="item"><span class="name">'+b.label+'</span>'+
+      '<span class="pill">'+esc(items.length)+' 次结果</span>'+
+      '<span class="pill">打开 '+esc(opens[b.key]||0)+' 次</span></div>';
+    if(!items.length) return head + '<div class="empty">本区间没有记录</div>';
+
+    let rows = countBy(items, x=>String(x.v));
+    if(b.order){
+      const map = new Map(rows.map(r=>[r.label, r.value]));
+      rows = b.order.map(k=>({ label:k, value: map.get(k)||0 })).filter(r=>r.value>0);
+      if(!rows.length) rows = countBy(items, x=>String(x.v));
+    }
+    const top = rows.slice(0, 8);
+    const chart = barChart(top, b.tone) + (rows.length > 8 ? '<div class="chart-note">只画了最多的 8 项，其余 '+(rows.length-8)+' 项见下方记录</div>' : '');
+
+    const LIMIT = 8;
+    const recordRows = items.slice(0, LIMIT).map(x=>{
+      const optLine = (b.key === "wheel" && Array.isArray(x.options) && x.options.length)
+        ? '<div class="opts">选项：'+esc(x.options.slice(0,10).join(" / "))+(x.options.length>10?(' … 共 '+x.options.length+' 个'):'')+'</div>'
+        : '';
+      return '<div class="log"><div class="log-main"><span class="t">'+fmt(x.t)+'</span><span class="v">'+esc(x.v)+'</span></div>'+optLine+'</div>';
+    }).join("");
+    const restRows = items.slice(LIMIT).map(x=>{
+      const optLine = (b.key === "wheel" && Array.isArray(x.options) && x.options.length)
+        ? '<div class="opts">选项：'+esc(x.options.slice(0,10).join(" / "))+(x.options.length>10?(' … 共 '+x.options.length+' 个'):'')+'</div>'
+        : '';
+      return '<div class="log"><div class="log-main"><span class="t">'+fmt(x.t)+'</span><span class="v">'+esc(x.v)+'</span></div>'+optLine+'</div>';
+    }).join("");
+    const more = items.length > LIMIT
+      ? '<div class="more" data-rest="'+(items.length-LIMIT)+'">还有 '+(items.length-LIMIT)+' 条，点开</div><div class="rest" style="display:none">'+restRows+'</div>'
+      : '';
+
+    return head + chart + recordRows + more;
+  }).join("");
+
+  document.getElementById("result").style.display = "block";
+}
+
+/* 记录"展开更多" */
+document.getElementById("decideList").addEventListener("click", (e)=>{
+  const m = e.target.closest(".more");
+  if(!m) return;
+  const rest = m.nextElementSibling;
+  if(rest && rest.classList.contains("rest")){
+    const showing = rest.style.display !== "none";
+    rest.style.display = showing ? "none" : "block";
+    m.textContent = showing ? ("还有 " + m.dataset.rest + " 条，点开") : "收起";
+  }
+});
+
+document.getElementById("menuList").addEventListener("click", (e)=>{
+  const b = e.target.closest(".toggle");
+  if(!b) return;
+  const el = document.getElementById("times-" + b.dataset.idx);
+  if(!el) return;
+  el.classList.toggle("show");
+  b.textContent = el.classList.contains("show") ? "收起时间" : "展开时间";
+});
+
+document.getElementById("btnDecrypt").addEventListener("click", async ()=>{
+  const err = document.getElementById("err");
+  err.style.display = "none";
+  const btn = document.getElementById("btnDecrypt");
+  btn.disabled = true; btn.textContent = "解密中…";
+  try{
+    const data = await decryptCode(document.getElementById("code").value);
+    render(data);
+    document.getElementById("pasteCard").classList.add("collapsed");
+    const lb = document.querySelector('#pasteCard label');
+    if(lb) lb.textContent = "已解密 · " + ((data.totals&&data.totals.sessions)||0) + " 次启动";
+    window.scrollTo({ top: 0, behavior:"smooth" });
+  }catch(e){
+    err.textContent = e && e.message ? e.message : "解密失败";
+    err.style.display = "block";
+    document.getElementById("result").style.display = "none";
+    document.getElementById("pasteCard").classList.remove("collapsed");
+  }finally{
+    btn.disabled = false; btn.textContent = "解密查看";
+  }
+});
+
+document.getElementById("btnClear").addEventListener("click", ()=>{
+  document.getElementById("code").value = "";
+  document.getElementById("result").style.display = "none";
+  document.getElementById("err").style.display = "none";
+  document.getElementById("pasteCard").classList.remove("collapsed");
+  const lb0 = document.querySelector('#pasteCard label');
+  if(lb0) lb0.textContent = "导出码";
+});
+
+document.getElementById("btnExpand").addEventListener("click", ()=>{
+  const card = document.getElementById("pasteCard");
+  card.classList.remove("collapsed");
+  const lb = document.querySelector('#pasteCard label');
+  if(lb) lb.textContent = "导出码";
+  const ta = document.getElementById("code");
+  ta.focus();
+  try{ ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){}
+});
+
+document.getElementById("btnDownload").addEventListener("click", ()=>{
+  if(!current) return;
+  const blob = new Blob([JSON.stringify(current, null, 2)], { type:"application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "emotion-box-usage.json";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+});
+/* ---------- 在线拉取：从云函数取最新加密快照 ---------- */
+const API_STORE = "eb-api-pref";
+function apiLoadPref(){
+  try{ return JSON.parse(localStorage.getItem(API_STORE) || "{}") || {}; }catch(e){ return {}; }
+}
+function apiSavePref(o){
+  try{ localStorage.setItem(API_STORE, JSON.stringify(o)); }catch(e){}
+}
+
+async function fetchOnline(silent){
+  const err = document.getElementById("onlineErr");
+  const hint = document.getElementById("onlineHint");
+  const btn = document.getElementById("btnFetch");
+  err.style.display = "none";
+  const base = document.getElementById("apiBase").value.trim().replace(/\/+$/, "");
+  const token = document.getElementById("apiToken").value.trim();
+  if(!base || !token){
+    if(!silent){ err.textContent = "先填服务地址和读取令牌"; err.style.display = "block"; }
+    return;
+  }
+  apiSavePref({ base: base, token: token });
+  btn.disabled = true; document.getElementById("btnFetchLabel").textContent = "拉取中";
+  try{
+    const res = await fetch(base, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: token, op: "latest" })
+    });
+    if(res.status === 401) throw new Error("读取令牌不对");
+    if(!res.ok) throw new Error("服务返回 " + res.status);
+    const j = await res.json();
+    if(!j || !j.ok) throw new Error((j && j.err) || "服务返回异常");
+    if(!j.blob) throw new Error("云端还没有数据，先在情绪盒子里打开几张纸条再来");
+    const data = await decryptCode(j.blob);
+    current = data;
+    render(data);
+    document.getElementById("result").style.display = "block";
+    hint.textContent = "已更新 · " + fmt(j.ts) + " · " + ((data.totals && data.totals.sessions) || 0) + " 次启动";
+    window.scrollTo({ top: 0, behavior:"smooth" });
+  }catch(e){
+    err.textContent = e && e.message ? e.message : "拉取失败";
+    err.style.display = "block";
+    if(!silent) document.getElementById("result").style.display = "none";
+  }finally{
+    btn.disabled = false; document.getElementById("btnFetchLabel").textContent = "拉取";
+  }
+}
+
+document.getElementById("btnFetch").addEventListener("click", ()=>{ fetchOnline(false); });
+
+/* ===== 首页 / 设置 两页切换（同款底部导航） ===== */
+function showPage(which){
+  const home = document.getElementById("pageHome");
+  const set = document.getElementById("pageSettings");
+  const btnSet = document.getElementById("btnNavSettings");
+  const btnDone = document.getElementById("btnNavHome");
+  const onSettings = which === "settings";
+  home.hidden = onSettings;
+  set.hidden = !onSettings;
+  btnSet.style.display = onSettings ? "none" : "flex";
+  btnDone.style.display = onSettings ? "flex" : "none";
+  window.scrollTo({ top: 0, behavior: "auto" });
+}
+document.getElementById("btnNavSettings").addEventListener("click", ()=>{ showPage("settings"); });
+document.getElementById("btnNavHome").addEventListener("click", ()=>{ showPage("home"); });
+
+/* 管理端清空：删掉云端所有快照，并留一个"清空标记"，
+   情绪盒子下次打开时会认出这个标记，把本机记录也清掉 */
+document.getElementById("btnWipe").addEventListener("click", async ()=>{
+  const err = document.getElementById("wipeErr");
+  const hint = document.getElementById("wipeHint");
+  const btn = document.getElementById("btnWipe");
+  err.style.display = "none";
+  const base = document.getElementById("apiBase").value.trim().replace(/\/+$/, "");
+  const token = document.getElementById("apiToken").value.trim();
+  if(!base || !token){
+    err.textContent = "先填服务地址和读取令牌";
+    err.style.display = "block";
+    return;
+  }
+  if(!confirm("确定清空？云端已上传的记录会全部删除，情绪盒子下次打开时本机记录也会一起清掉，无法恢复。")) return;
+  btn.disabled = true; btn.textContent = "清空中…";
+  try{
+    const res = await fetch(base, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: token, op: "clear" })
+    });
+    const j = await res.json().catch(()=>null);
+    if(!j || !j.ok) throw new Error((j && j.err) || ("服务返回 " + res.status));
+    hint.textContent = "已清空 · 删掉 " + (j.cleared || 0) + " 条快照，盒子下次打开会自动清掉本机记录";
+    document.getElementById("result").style.display = "none";
+    current = null;
+  }catch(e){
+    err.textContent = e && e.message ? e.message : "清空失败";
+    err.style.display = "block";
+  }finally{
+    btn.disabled = false; btn.textContent = "清空记录";
+  }
+});
+
+/* 打开页面时：地址里带 api / token 参数、或本机存过，就用这些；都没有就用内置默认 */
+const DEFAULT_API = "https://willowy-bug-d4g0czh1qda77ee51-1555432720.ap-shanghai.app.tcloudbase.com/eb";
+const DEFAULT_TOKEN = "rd-cg8f3anhzse8";
+(function apiPrefill(){
+  const p = apiLoadPref();
+  let qBase = "", qToken = "";
+  try{
+    const u = new URL(location.href);
+    qBase = u.searchParams.get("api") || "";
+    qToken = u.searchParams.get("token") || "";
+  }catch(e){}
+  const storedBase = /tcloudbase\.com/.test(p.base || "") ? p.base : "";
+  const base = qBase || storedBase || DEFAULT_API;
+  const token = qToken || p.token || DEFAULT_TOKEN;
+  document.getElementById("apiBase").value = base;
+  document.getElementById("apiToken").value = token;
+  if(base && token) setTimeout(()=>{ fetchOnline(true); }, 150);
+})();
+
+</script>
+</body>
+</html>
